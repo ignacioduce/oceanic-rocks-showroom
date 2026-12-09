@@ -1,2 +1,3 @@
-# oceanic-rocks-showroom
-Oceanic Rocks - Virtual 3D Boutique
+# Oceanic Rocks Virtual Boutique
+
+Publicar desde main / (root) en Settings > Pages. Sitio estático, sin servidor Python. Las galerías externas que no están incorporadas dependen del CDN.
