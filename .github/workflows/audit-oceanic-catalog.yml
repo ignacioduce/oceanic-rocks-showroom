@@ -1,0 +1,109 @@
+name: Audit official Oceanic catalogue
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-oceanic-catalog.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install --quiet beautifulsoup4 requests
+      - name: Verify every showroom gallery and description
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re, json, html, requests, concurrent.futures, pathlib, unicodedata, time
+          from bs4 import BeautifulSoup
+          from urllib.parse import urlsplit, urlunsplit
+          source=''.join(p.read_text(encoding='utf-8') for p in sorted(pathlib.Path('v42-data').glob('part-*.txt')))
+          products=dict((slug,name) for name,slug in re.findall(r'(?:name|"name")\s*:\s*["\']([^"\']+)["\'],\s*(?:slug|"slug")\s*:\s*["\']([^"\']+)',source))
+          if len(products)!=40:
+              print('Product count:',len(products))
+          def norm(s):
+              return ' '.join(unicodedata.normalize('NFKC',s or '').casefold().split())
+          def text(s):
+              return BeautifulSoup(s or '', 'html.parser').get_text('\n',strip=True)
+          def scan(item):
+              slug,name=item
+              url='https://oceanicrocks.cl/'+slug
+              try:
+                  page=requests.get(url+'/',headers={'User-Agent':'Mozilla/5.0 (compatible; OceanicCatalogAudit/1.0)'},timeout=25)
+                  page.raise_for_status()
+                  soup=BeautifulSoup(page.content,'html.parser')
+                  title=soup.find('h1')
+                  if not title or norm(title.get_text())!=norm(name):
+                      raise ValueError('Title mismatch: '+(title.get_text(strip=True) if title else 'missing'))
+                  pics={}
+                  def add(u):
+                      if not isinstance(u,str): return
+                      u=html.unescape(u.strip())
+                      if u.startswith('//'): u='https:'+u
+                      m=re.match(r'https://cdnx\.jumpseller\.com/oceanic-rocks/image/(\d+)(?:/|$)',u)
+                      if not m:return
+                      ident=m.group(1)
+                      p=urlsplit(u)
+                      normalized=urlunsplit(('https',p.netloc,'/oceanic-rocks/image/'+ident+'/resize/1000/1000',p.query,''))
+                      pics.setdefault(ident,normalized)
+                  # Prefer full-size links whose thumbnail has the product's exact name.
+                  for a in soup.find_all('a',href=True):
+                      img=a.find('img')
+                      if img and norm(img.get('alt'))==norm(name): add(a['href'])
+                  for img in soup.find_all('img'):
+                      if norm(img.get('alt'))==norm(name):
+                          for attr in ['data-src','data-original','src']:
+                              add(img.get(attr))
+                  desc=''
+                  def visit(obj):
+                      nonlocal desc
+                      if isinstance(obj,list):
+                          for x in obj:visit(x)
+                      elif isinstance(obj,dict):
+                          typ=obj.get('@type',[])
+                          if isinstance(typ,str):typ=[typ]
+                          if 'Product' in typ and (not obj.get('name') or norm(obj.get('name'))==norm(name)):
+                              ims=obj.get('image',[])
+                              if isinstance(ims,(str,dict)):ims=[ims]
+                              for v in ims:
+                                  add(v.get('url') or v.get('contentUrl') if isinstance(v,dict) else v)
+                              if obj.get('description'):desc=text(obj['description'])
+                          if '@graph' in obj:visit(obj['@graph'])
+                  for script in soup.find_all('script',type='application/ld+json'):
+                      try:visit(json.loads(script.get_text()))
+                      except Exception:pass
+                  # Some themes put the full description in a dedicated HTML pane.
+                  for sel in ['.product-description','#product-description','[itemprop="description"]','.product__description','.product-description-content','#description']:
+                      node=soup.select_one(sel)
+                      if node:
+                          d=node.get_text('\n',strip=True)
+                          if 30<len(d)<12000 and len(d)>len(desc):desc=d
+                  if not desc:
+                      meta=soup.find('meta',property='og:description')
+                      if meta:desc=text(meta.get('content',''))
+                  if not pics:raise ValueError('No matching product photos')
+                  valid=[]
+                  failed=[]
+                  for u in pics.values():
+                      try:
+                          with requests.get(u,timeout=16,stream=True) as r:
+                              if r.ok and r.headers.get('Content-Type','').startswith('image/'):valid.append(u)
+                              else:failed.append(u)
+                      except Exception:failed.append(u)
+                  return slug,{'name':name,'photos':valid,'desc':desc,'expected':len(pics),'failed':failed}
+              except Exception as e:return slug,{'name':name,'error':str(e)}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+              results=dict(pool.map(scan,products.items()))
+          out={'products':results}
+          pathlib.Path('catalog-audit.json').write_text(json.dumps(out,ensure_ascii=False,indent=2),encoding='utf-8')
+          for slug,row in results.items():
+              print('AUDIT '+slug+' '+json.dumps(row,ensure_ascii=False,separators=(',',':')))
+          print('TOTAL',len(results),'OK',sum(bool(v.get('photos')) for v in results.values()))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oceanic-catalog-audit
+          path: catalog-audit.json
