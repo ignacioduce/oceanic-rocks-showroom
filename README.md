@@ -16,7 +16,7 @@
 | index.html | Small bootstrap, fetches and validates 17 base fragments, applies V44/V45/V46 runtime patches and writes the assembled HTML. |
 | v42-data/part-00.txt … part-16.txt | Immutable V42 HTML/CSS/JS and embedded imagery (8,301,428 JS characters; FNV-style checksum 1334954351). |
 | scripts/sync_catalog.py | Fetches the actual public product pages; extracts the description, preserving paragraph/list line breaks; produces catalog-official.json. |
-| catalog-official.json | Generated full-description cache keyed by exact product slug; may be missing until the first successful sync. |
+| catalog-official.json | Generated full-description cache keyed by exact product slug; First sync succeeded; 40 product descriptions reported, no errors. |
 | .github/workflows/sync-catalog.yml | Catalog synchronization on workflow changes, manual invocation and weekly schedule. |
 
 The implementation is vanilla JS + HTML/CSS, WebGL panoramic background with software fallback, and canvas-rendered 3D meshes/selected rendered atlases for jewelry. It is a panoramic virtual showroom, not a fully navigable geometric building. Do not promise physically accurate jewelry models: miniatures are referential. Real photography is authoritative.
@@ -51,7 +51,8 @@ Photos: retain all official photos and their order, deduplicate by actual Jumpse
 
 ## Acceptance checklist / current open work
 
-- [ ] First catalog sync succeeds; all 40 exact full descriptions and no mislabeled summary.
+- [x] First catalog sync succeeds; generated JSON reports 40 descriptions, zero extraction errors.
+- [ ] Manually compare all extracted descriptions with the visible source and confirm full fidelity.
 - [ ] Audit all official images per product, not just gallery counts; include Galaxy and Moksha.
 - [ ] Mobile Safari and desktop Chrome: automatic rotation immediately on every vitrina; pause/resume; no frozen or blank canvas, including Saturn.
 - [ ] From reception select Atlantis and any other collection; smooth camera retreat/turn/approach, no abrupt jump; previous/next and return to reception use same transition.
@@ -59,7 +60,7 @@ Photos: retain all official photos and their order, deduplicate by actual Jumpse
 - [ ] Check touch dragging, portrait/landscape, keyboard, reduced motion and software fallback.
 - [ ] Verify GitHub Actions and live GitHub Pages deployment; code committed does not equal deployment confirmed.
 
-As of V46 code handoff, production browser/device testing and initial full catalog scrape are not confirmed. Do not label this final or production-verified until checklist evidence exists.
+As of V46 code handoff, initial catalog scrape succeeded (40 reported, no errors). Production browser/device testing and live Pages deployment are not confirmed. Do not label this final or production-verified until checklist evidence exists.
 
 ## Instructions for the next AI
 
