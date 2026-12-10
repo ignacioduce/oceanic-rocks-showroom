@@ -88,6 +88,62 @@ def json_products(obj):
         if "@graph" in obj:
             yield from json_products(obj["@graph"])
 
+def product_photos(soup, structured, source):
+    # Only accept the store's own image IDs; strip resize variants for identity.
+    def add(out, val):
+        if isinstance(val, dict):
+            val = val.get("contentUrl") or val.get("url") or val.get("image")
+        if not isinstance(val, str):
+            return
+        url = urljoin(source, html.unescape(val))
+        m = re.search(r"^https?://[^/]+/oceanic-rocks/image/(\d+)(?:/|\?|$)", url, re.I)
+        if not m or m.group(1) in out:
+            return
+        out[m.group(1)] = re.sub(r"/resize/\d+/\d+(?=/|\?|$)", "", url)
+    structured_urls = {}
+    for p in structured:
+        images = p.get("image") or []
+        if not isinstance(images, list):
+            images = [images]
+        for image in images:
+            add(structured_urls, image)
+    # Jumpseller gallery links appear before the product description / related products.
+    heading = soup.find("h1")
+    title = heading.get_text(" ", strip=True).casefold() if heading else ""
+    before = {}
+    if heading:
+        for a in heading.find_all_previous("a", href=True)[::-1]:
+            img = a.find("img")
+            alt = (img.get("alt") or "").strip().casefold() if img else ""
+            if title and alt == title:
+                add(before, a["href"])
+    # Some themes place a gallery in a dedicated container after the heading.
+    groups = []
+    for node in soup.select("#product-gallery, .product-gallery, .product__gallery, .product-images, #product-images, .product-image-gallery, .product-slider, .product-page__gallery, .product-page__images"):
+        out = {}
+        for a in node.select("a[href]"):
+            add(out, a["href"])
+        for img in node.select("img"):
+            for attr in ("data-zoom-image", "data-src", "src"):
+                add(out, img.get(attr))
+        if out:
+            groups.append(out)
+    # Prefer visible ordered gallery if corroborated by structured product images.
+    eligible = [g for g in groups if not structured_urls or set(g) & set(structured_urls)]
+    if before:
+        eligible.insert(0, before)
+    chosen = max(eligible, key=len) if eligible else {}
+    if structured_urls and not set(chosen) & set(structured_urls):
+        chosen = {}
+    if chosen:
+        # Include structured images missing from a theme's visible markup, in source order.
+        chosen = {**chosen, **{k:v for k,v in structured_urls.items() if k not in chosen}}
+    else:
+        chosen = structured_urls
+    if not chosen:
+        raise ValueError("No verified product-gallery images")
+    return list(chosen.values())
+
 def read(slug):
     response = requests.get(BASE + slug, headers=HEADERS, timeout=25)
     response.raise_for_status()
@@ -131,7 +187,7 @@ def read(slug):
             valid.append(value)
     if not valid:
         raise ValueError("No reliable product description")
-    return {"description": max(valid, key=len), "source": response.url}
+    return {"description": max(valid, key=len), "source": response.url, "photos": product_photos(soup, structured, response.url)}
 
 def main():
     old = json.loads(OUT.read_text()) if OUT.exists() else {"products": {}}
@@ -143,7 +199,7 @@ def main():
             slug = jobs[task]
             try:
                 rows[slug] = task.result()
-                print(slug, len(rows[slug]["description"]))
+                print(slug, len(rows[slug]["description"]), "photos", len(rows[slug]["photos"]), "ids", [re.search(r"/image/(\d+)", u).group(1) for u in rows[slug]["photos"]])
             except Exception as e:
                 errors[slug] = str(e)
                 print("ERROR", slug, e, file=sys.stderr)
