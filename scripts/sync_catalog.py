@@ -74,7 +74,7 @@ def clean(node):
         tag.insert_before("\n")
         tag.append("\n")
     raw = html.unescape(node.get_text())
-    return "\n".join(re.sub(r"[ \\t\\u00a0]+", " ", x).strip() for x in raw.splitlines() if x.strip())
+    return "\n".join(re.sub(r"[ \t\u00a0]+", " ", x).strip() for x in raw.splitlines() if x.strip())
 
 
 def json_products(obj):
