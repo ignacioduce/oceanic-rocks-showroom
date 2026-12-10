@@ -3,6 +3,7 @@
 import concurrent.futures
 import datetime
 import json
+import html
 import pathlib
 import re
 import sys
@@ -58,14 +59,23 @@ SLUGS = [
 HEADERS = {"User-Agent": "OceanicRocksShowroomCatalog/1.0 (store catalog synchronization)"}
 
 def clean(node):
+    # Decode embedded HTML in Jumpseller's JSON-LD without flattening paragraph boundaries.
+    for _ in range(2):
+        raw = str(node)
+        decoded = html.unescape(raw)
+        if decoded == raw:
+            break
+        node = BeautifulSoup(decoded, "html.parser")
     for tag in node.select("script, style, noscript, button"):
         tag.decompose()
-    # Keep actual paragraph and list boundaries, not whitespace between inline tags.
     for tag in node.select("br"):
         tag.replace_with("\n")
-    for tag in node.select("p, div, li, h1, h2, h3, h4, h5, tr"):
+    for tag in node.select("p, div, li, h1, h2, h3, h4, h5, tr, section, article"):
+        tag.insert_before("\n")
         tag.append("\n")
-    return "\n".join(re.sub(r"[ \t\u00a0]+", " ", x).strip() for x in node.get_text().splitlines() if x.strip())
+    raw = html.unescape(node.get_text())
+    return "\n".join(re.sub(r"[ \\t\\u00a0]+", " ", x).strip() for x in raw.splitlines() if x.strip())
+
 
 def json_products(obj):
     if isinstance(obj, list):
@@ -112,7 +122,7 @@ def read(slug):
                     break
     for p in structured:
         if p.get("description"):
-            candidates.append(clean(BeautifulSoup(str(p["description"]), "html.parser")))
+            candidates.append(clean(BeautifulSoup(html.unescape(str(p["description"])), "html.parser")))
     valid = []
     for value in candidates:
         value = re.sub(r"^Descripci[oó]n\s*\n", "", value, flags=re.I)
